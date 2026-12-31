@@ -4,6 +4,11 @@ esphome:
   on_boot:
     then:
       - output.turn_on: battery_enable_output
+      # Read once right away so the display can go back to sleep; the sensors
+      # then report once a minute while it stays awake.
+      - delay: 200ms
+      - component.update: battery_voltage
+      - component.update: climate
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -139,16 +144,18 @@ sensor:
     name: "Battery Voltage"
     pin: GPIO1
     attenuation: 12db
-    update_interval: 5s
+    update_interval: 60s
     accuracy_decimals: 2
     filters:
       - multiply: 2.0
+    on_value:
+      - component.update: battery_percent
   - platform: template
     id: battery_percent
     name: "Battery Percent"
     unit_of_measurement: "%"
     accuracy_decimals: 0
-    update_interval: 5s
+    update_interval: never  # follows the voltage
     lambda: |-
       if (!id(battery_voltage).has_state())
         return NAN;
@@ -158,15 +165,16 @@ sensor:
       return pct;
   - platform: wifi_signal
     name: "WiFi Signal"
-    update_interval: 30s
+    update_interval: 60s
   - platform: sht4x
+    id: climate
     temperature:
       id: room_temp
       name: "Temperature"
     humidity:
       id: room_humidity
       name: "Humidity"
-    update_interval: 10s
+    update_interval: 60s
 
 button:
   - platform: restart
