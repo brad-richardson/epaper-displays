@@ -1,5 +1,15 @@
 # epaper-sandpile
 
+**Looking for the office door sign?**
+
+- [Sync a calendar with Claude](homeassistant/calendar-sync.md)
+- [Home Assistant dashboard and webhook](homeassistant/README.md)
+- [ESPHome firmware for the sign](esphome/README.md)
+
+The rest of this page covers the older PlatformIO firmwares.
+
+---
+
 An ESP32-S3 firmware that renders an animated [Abelian sandpile model](https://en.wikipedia.org/wiki/Abelian_sandpile_model) onto a Seeed reTerminal E1002 Spectra 6 ePaper display.  Multiple grain sources compete for territory, producing vivid coloured fractal patterns that refresh every 30 seconds while the MCU deep-sleeps between frames.
 
 ---
