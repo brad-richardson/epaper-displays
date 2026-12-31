@@ -1,6 +1,6 @@
 # Home Assistant setup for the door sign
 
-A script on the Mac (not in this repo yet) pushes the calendar to HA. HA stores it in
+A computer on the LAN pushes the calendar to HA. HA stores it in
 `sensor.office_door_schedule`. `sensor.office_door_status` turns it into
 `free`, `focus`, `busy`, `away` or `unknown`, with `until`, `label`,
 `next_check`, `timeline`, `now`, `manual` and `sign` attributes. The
@@ -20,14 +20,13 @@ dashboard card and the sign read that sensor.
      packages: !include_dir_named packages
    ```
 
-3. Change the three webhook ids in `packages/office_door.yaml`. They are
-   `office-door-schedule-CHANGE-ME`, `office-door-set-CHANGE-ME` and
-   `office-door-button-CHANGE-ME`. Use something long and random.
+3. Change the two webhook ids in `packages/office_door.yaml`. They are
+   `office-door-schedule-CHANGE-ME` and `office-door-set-CHANGE-ME`. Use something long and random.
 4. Restart HA.
 
-Only the old PlatformIO `door` firmware needs a long-lived access token.
+## Pushing the calendar
 
-## Pushing the calendar from the Mac
+To have Claude do this, use the prompt in [calendar-sync.md](calendar-sync.md).
 
 POST JSON to the schedule webhook, from the LAN only:
 
@@ -72,11 +71,9 @@ The focus toggle sets `focus` when no event or override is active. The
 "Keep door sign awake" switch keeps the sign from sleeping.
 
 Any button on the ESPHome sign (`../esphome`) wakes it and checks right
-away. Otherwise it sleeps between checks, so a change made in HA can take
-up to 20 minutes to show during the day.
-
-The button webhook is for the old PlatformIO `door` firmware: middle
-toggles focus, left clears the override and the focus toggle.
+away. Otherwise it sleeps and checks every 15 minutes from 8:00 to 18:00,
+hourly outside that, and whenever a meeting starts or ends. Change those
+numbers near the end of `custom_templates/office_door.jinja`.
 
 ## Tests
 

@@ -10,7 +10,7 @@ const STATES = {
   unknown: { h: 'NOT SURE', a: 'Not sure', img: url('unknown.png'), bg: '#fff', fg: '#18181a' },
 };
 const KIND_FILL = { b: '#cd2323', f: '#fad600', a: '#2346aa' };
-const DAY_START = 540, DAY_END = 1080; // 9:00-18:00 in minutes
+const DAY_START = 480, DAY_END = 1080; // 8:00-18:00 in minutes
 
 let fontsTried = false;
 function loadFonts() {
@@ -111,19 +111,19 @@ class OfficeDoorCard extends HTMLElement {
     const label = el('span');
     sub.append(clock, label);
 
-    // Inline SVG day strip, 9:00-18:00.
+    // Inline SVG day strip, 8:00-18:00.
     const strip = el('div', 'strip');
-    const stripSvg = svgEl('svg', { viewBox: '0 -16 540 96', 'aria-hidden': 'true' });
-    stripSvg.append(svgEl('rect', { x: 0, y: 0, width: 540, height: 48, fill: '#fff' }));
+    const stripSvg = svgEl('svg', { viewBox: '0 -16 600 96', 'aria-hidden': 'true' });
+    stripSvg.append(svgEl('rect', { x: 0, y: 0, width: 600, height: 48, fill: '#fff' }));
     const eventsG = svgEl('g', { class: 'events' });
-    const outline = svgEl('rect', { x: 0, y: 0, width: 540, height: 48, fill: 'none', stroke: '#18181a', 'stroke-width': 5 });
+    const outline = svgEl('rect', { x: 0, y: 0, width: 600, height: 48, fill: 'none', stroke: '#18181a', 'stroke-width': 5 });
     const nowMark = svgEl('g');
     nowMark.append(
       svgEl('line', { y1: 0, y2: 48, stroke: '#18181a', 'stroke-width': 5 }),
       svgEl('path', { d: 'M-12 -18H12L0 0Z', fill: 'currentColor' }),
     );
     stripSvg.append(eventsG, outline, nowMark);
-    for (const [x, anchor, txt] of [[0, 'start', '9a'], [180, 'middle', '12p'], [360, 'middle', '3p'], [540, 'end', '6p']]) {
+    for (const [x, anchor, txt] of [[0, 'start', '8a'], [120, 'middle', '10a'], [240, 'middle', '12p'], [360, 'middle', '2p'], [480, 'middle', '4p'], [600, 'end', '6p']]) {
       const t = svgEl('text', { x, y: 76, 'text-anchor': anchor, 'font-size': 28, 'font-weight': 600, fill: 'currentColor' });
       t.textContent = txt;
       stripSvg.append(t);
@@ -215,7 +215,7 @@ class OfficeDoorCard extends HTMLElement {
       e.minHand.setAttribute('transform', `rotate(${mm * 6} 12 12)`);
     }
 
-    // Strip: clip events to 9:00-18:00, then the now marker.
+    // Strip: clip events to 8:00-18:00, then the now marker.
     e.eventsG.replaceChildren();
     // Busiest kind last, so it shows on top where events overlap.
     const order = 'fba';
@@ -228,7 +228,7 @@ class OfficeDoorCard extends HTMLElement {
         fill: KIND_FILL[ev[2]] || KIND_FILL.b,
       }));
     }
-    if (Number.isFinite(now) && now >= DAY_START && now <= DAY_END) {
+    if (Number.isFinite(now) && now >= DAY_START && now < DAY_END) {
       e.nowMark.setAttribute('transform', `translate(${now - DAY_START})`);
       e.nowMark.style.display = '';
     } else {

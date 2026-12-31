@@ -8,15 +8,13 @@
 #include <string>
 #include <vector>
 
-#include <esp_attr.h>
-
+#include "epaper_base.h"
 #include "esphome/core/color.h"
-#include "esphome/core/hal.h"
 #include "esphome/components/display/display.h"
 #include "esphome/components/font/font.h"
 #include "esphome/components/image/image.h"
 
-namespace office_door {
+namespace content {
 
 struct Event {
   int start_min;
@@ -84,69 +82,35 @@ static Sign current_sign;
 static bool have_sign_flag = false;
 
 inline Sign &current() { return current_sign; }
-inline bool has_sign() { return have_sign_flag; }
-inline void store_sign(const Sign &s) {
+
+inline bool parse(const std::string &data) {
+  Sign s;
+  if (!parse_sign(data, s))
+    return false;
   current_sign = s;
   have_sign_flag = true;
+  return true;
 }
 
-// Last drawn hash in RTC no-init memory: survives deep sleep, not power loss.
-static RTC_NOINIT_ATTR uint32_t rtc_hash;
-static RTC_NOINIT_ATTR uint32_t rtc_magic;
-static const uint32_t RTC_MAGIC = 0x4F444F52;
+inline bool ready() { return have_sign_flag; }
 
-inline uint32_t last_hash() { return rtc_magic == RTC_MAGIC ? rtc_hash : 0; }
-inline void set_last_hash(uint32_t h) {
-  rtc_hash = h;
-  rtc_magic = RTC_MAGIC;
-}
-inline void clear_last_hash() {
-  rtc_hash = 0;
-  rtc_magic = RTC_MAGIC;
-}
-
-// Low battery, with a gap between on and off so the flag cannot flicker and
-// cause a refresh each time.
-inline bool charge_flag(float volts) {
-  static RTC_DATA_ATTR bool low = false;
-  if (volts > 2.5f && volts < 3.45f)
-    low = true;
-  else if (volts > 3.6f)
-    low = false;
-  return low;
-}
-
-inline uint32_t compute_hash(const Sign &s, bool charge) {
-  uint32_t h = 2166136261u;
-  static const char build[] = __DATE__ __TIME__;  // redraw once after new firmware
-  auto mix = [&h](uint8_t b) {
-    h ^= b;
-    h *= 16777619u;
-  };
-  auto mix_str = [&mix](const std::string &v) {
-    for (char c : v)
-      mix(static_cast<uint8_t>(c));
-    mix(0);
-  };
-  auto mix_int = [&mix](int v) {
-    for (int i = 0; i < 4; i++)
-      mix(static_cast<uint8_t>((v >> (i * 8)) & 0xFF));
-  };
-  mix_str(build);
-  mix_str(s.state);
-  mix_str(s.label);
-  for (const auto &e : s.timeline) {
-    mix_int(e.start_min);
-    mix_int(e.end_min);
-    mix(static_cast<uint8_t>(e.kind));
+inline uint32_t hash(bool charge) {
+  epaper_base::Hash h;
+  h.mix_str(current_sign.state);
+  h.mix_str(current_sign.label);
+  for (const auto &e : current_sign.timeline) {
+    h.mix_int(e.start_min);
+    h.mix_int(e.end_min);
+    h.mix(static_cast<uint8_t>(e.kind));
   }
-  mix_int(s.now_minutes / 60);
-  mix(charge ? 1 : 0);
-  return h == 0 ? 1 : h;
+  h.mix_int(current_sign.now_minutes >= 480 && current_sign.now_minutes < 1080
+                ? current_sign.now_minutes / 60
+                : -1);
+  h.mix(charge ? 1 : 0);
+  return h.value();
 }
 
-// Give the climate sensor a chance to report, but never stay awake for it.
-inline bool sensors_done(bool have_climate) { return have_climate || esphome::millis() > 30000; }
+inline uint32_t sleep_seconds() { return static_cast<uint32_t>(current_sign.next_check); }
 
 inline const char *headline_for(const std::string &state) {
   if (state == "free")
@@ -246,9 +210,9 @@ inline void draw_frame(esphome::display::Display &it, const Sign &sign, bool cha
     it.print(left, label_y, label_font, fg, esphome::display::TextAlign::CENTER_LEFT, sign.label.c_str());
   }
 
-  // Today, 9:00 to 18:00.
+  // Today, 8:00 to 18:00.
   const int strip_x = 434, strip_w = 344, strip_y = 340, strip_h = 44;
-  auto at = [&](int minute) { return strip_x + (std::clamp(minute, 540, 1080) - 540) * strip_w / 540; };
+  auto at = [&](int minute) { return strip_x + (std::clamp(minute, 480, 1080) - 480) * strip_w / 600; };
   it.filled_rectangle(strip_x, strip_y, strip_w, strip_h, white);
   for (char kind : {'f', 'b', 'a'}) {  // busiest last, on top where events overlap
     for (const auto &e : sign.timeline) {
@@ -263,11 +227,13 @@ inline void draw_frame(esphome::display::Display &it, const Sign &sign, bool cha
   for (int i = 0; i < 4; i++)
     it.rectangle(strip_x - i, strip_y - i, strip_w + 2 * i, strip_h + 2 * i, black);
   const int hours_y = strip_y + strip_h + 18;
-  it.print(strip_x, hours_y, small_font, fg, esphome::display::TextAlign::CENTER_LEFT, "9a");
+  it.print(strip_x, hours_y, small_font, fg, esphome::display::TextAlign::CENTER_LEFT, "8a");
+  it.print(at(600), hours_y, small_font, fg, esphome::display::TextAlign::CENTER, "10a");
   it.print(at(720), hours_y, small_font, fg, esphome::display::TextAlign::CENTER, "12p");
-  it.print(at(900), hours_y, small_font, fg, esphome::display::TextAlign::CENTER, "3p");
+  it.print(at(840), hours_y, small_font, fg, esphome::display::TextAlign::CENTER, "2p");
+  it.print(at(960), hours_y, small_font, fg, esphome::display::TextAlign::CENTER, "4p");
   it.print(strip_x + strip_w, hours_y, small_font, fg, esphome::display::TextAlign::CENTER_RIGHT, "6p");
-  if (sign.now_minutes >= 540 && sign.now_minutes <= 1080) {
+  if (sign.now_minutes >= 480 && sign.now_minutes < 1080) {
     int x = at(sign.now_minutes);
     it.filled_rectangle(x - 2, strip_y, 4, strip_h, black);
     it.filled_triangle(x - 11, strip_y - 20, x + 11, strip_y - 20, x, strip_y - 5, fg);
@@ -285,4 +251,4 @@ inline void draw_frame(esphome::display::Display &it, const Sign &sign, bool cha
     it.print(422, 470, small_font, fg, esphome::display::TextAlign::BOTTOM_LEFT, "Charge me");
 }
 
-}  // namespace office_door
+}  // namespace content

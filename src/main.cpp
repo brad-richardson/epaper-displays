@@ -1,6 +1,3 @@
-// Built for every env except `door`, which lives in door.cpp.
-#ifndef SIM_DOOR
-
 #include <Arduino.h>
 #include <esp_sleep.h>
 #include <esp_random.h>
@@ -31,7 +28,7 @@ EPaper *epaper = &epaper_instance;
 #define FRAMEBUF_SIZE ((DISP_W * DISP_H + 1) / 2)
 
 #ifdef BOARD_HAS_PSRAM
-EXT_RAM_ATTR static uint8_t framebuf[FRAMEBUF_SIZE];
+EXT_RAM_BSS_ATTR static uint8_t framebuf[FRAMEBUF_SIZE];
 #else
 static uint8_t framebuf[FRAMEBUF_SIZE];
 #endif
@@ -198,7 +195,7 @@ RTC_DATA_ATTR static uint32_t     rtc_art_hash  = 0;
 RTC_DATA_ATTR static uint8_t      rtc_art_stall = 0;
 
 // JSON scratch buffer (PSRAM — the Open-Meteo response is tens of KB).
-EXT_RAM_ATTR static char json_buf[40960];
+EXT_RAM_BSS_ATTR static char json_buf[40960];
 
 // Try to refresh weather over WiFi. Returns true if rtc_wx was updated.
 static bool dash_try_refresh()
@@ -592,5 +589,3 @@ void loop()
 }
 
 #endif // SIM_GOL / sandpile
-
-#endif // !SIM_DOOR

@@ -103,16 +103,13 @@
   {%- endif -%}
 {%- endif -%}
 
-{%- set quiet = hour >= 21 or hour < 7 -%}
-{%- if misc.changes -%}
-  {%- set wait = (misc.changes | min) - now_ts + 20 -%}
-  {%- if not quiet -%}{%- set wait = [wait, 1200] | min -%}{%- endif -%}
-{%- elif quiet and ns.state in ['free', 'unknown'] -%}
-  {%- set wait = 21600 -%}
-{%- else -%}
-  {%- set wait = 1200 -%}
-{%- endif -%}
-{%- set next_check = [[wait | int, 60] | max, 43200] | min -%}
+{#- How often the sign looks: every 15 minutes from 8:00 to 18:00, hourly
+    otherwise, and sooner when something changes or the day starts. -#}
+{%- set day = 480 <= now_min < 1080 -%}
+{%- set wait = 900 if day else 3600 -%}
+{%- if now_min < 480 -%}{%- set wait = [wait, (480 - now_min) * 60] | min -%}{%- endif -%}
+{%- if misc.changes -%}{%- set wait = [wait, (misc.changes | min) - now_ts + 20] | min -%}{%- endif -%}
+{%- set next_check = [wait | int, 60] | max -%}
 
 {%- for t in timeline -%}
   {%- set misc.sign_parts = misc.sign_parts + [t[0] ~ '-' ~ t[1] ~ t[2]] -%}

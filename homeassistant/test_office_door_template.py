@@ -212,24 +212,24 @@ class OfficeDoorTemplateTest(unittest.TestCase):
         doc = render(ents([ev(at(18, 12, 10), at(18, 13))]))
         self.assertEqual(doc["next_check"], 10 * 60 + 20)
         doc = render(ents([ev(at(18, 17), at(18, 18))]))
-        self.assertEqual(doc["next_check"], 1200)  # daytime cap
+        self.assertEqual(doc["next_check"], 900)  # daytime cap
         doc = render(ents([]))
-        self.assertEqual(doc["next_check"], 1200)  # through is far: capped
+        self.assertEqual(doc["next_check"], 900)  # through is far: capped
 
     def test_next_check_clamps_to_60(self):
         doc = render(ents([ev(at(18, 12, 0, 10), at(18, 13))]))
         self.assertEqual(doc["next_check"], 60)
 
-    def test_next_check_quiet_hours(self):
-        night = at(18, 22)
-        # An event an hour away is not capped at night.
-        doc = render(ents([ev(at(18, 23), at(18, 23, 30))], through=at(19, 0)),
-                     now_ts=night)
-        self.assertEqual(doc["next_check"], 3600 + 20)
-        # Nothing upcoming at night: six hours when free/unknown.
-        self.assertEqual(render({}, now_ts=night)["next_check"], 21600)
-        # Nothing upcoming in the day: twenty minutes.
-        self.assertEqual(render({})["next_check"], 1200)
+    def test_next_check_by_time_of_day(self):
+        for (hour, minute), want in {(3, 0): 3600, (7, 30): 1800, (7, 59): 60, (8, 0): 900,
+                                     (17, 59): 900, (18, 0): 3600, (23, 0): 3600}.items():
+            with self.subTest(hour=hour, minute=minute):
+                self.assertEqual(render(ents([], through=at(25, 0)), now_ts=at(18, hour, minute))["next_check"], want)
+        self.assertEqual(render({}, now_ts=at(18, 22))["next_check"], 3600)  # no schedule yet
+
+    def test_next_check_evening_meeting(self):
+        doc = render(ents([ev(at(18, 20, 30), at(18, 21))], through=at(25, 0)), now_ts=at(18, 20))
+        self.assertEqual(doc["next_check"], 30 * 60 + 20)
 
     # -- sign -------------------------------------------------------------
     def test_sign_string(self):
@@ -237,13 +237,13 @@ class OfficeDoorTemplateTest(unittest.TestCase):
                   ev(at(18, 13), at(18, 14), "focus")]
         doc = render(ents(events))
         self.assertIsInstance(doc["sign"], str)
-        self.assertEqual(doc["sign"], "busy|Free at 12:30|720|1200|0|690-750b,780-840f")
+        self.assertEqual(doc["sign"], "busy|Free at 12:30|720|900|0|690-750b,780-840f")
 
     def test_sign_empty_timeline_and_manual(self):
         doc = render(ents([]))
-        self.assertEqual(doc["sign"], "free|Come on in!|720|1200|0|")
+        self.assertEqual(doc["sign"], "free|Come on in!|720|900|0|")
         doc = render(ents([], extra=override("away", "1970-01-01 00:00:00")))
-        self.assertEqual(doc["sign"], "away|Back later|720|1200|1|")
+        self.assertEqual(doc["sign"], "away|Back later|720|900|1|")
 
 
 if __name__ == "__main__":

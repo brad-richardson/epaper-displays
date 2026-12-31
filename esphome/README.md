@@ -2,7 +2,7 @@
 
 ESPHome sign for the Seeed reTerminal E1002. It shows the office door state from Home Assistant on the 800x480 colour e-paper display, then sleeps to save battery.
 
-It reads `sensor.office_door_status` (attribute `sign`) and `input_boolean.office_door_keep_awake` from Home Assistant. The left half shows the scene picture for the state, the right half shows the headline, label and 9:00-18:00 day strip. It only redraws when the picture would change, because a refresh takes about 20 seconds and flashes. It publishes battery voltage, battery percent, temperature, humidity and Wi-Fi signal, and has a restart button.
+It reads `sensor.office_door_status` (attribute `sign`) and `input_boolean.office_door_keep_awake` from Home Assistant. The left half shows the scene picture for the state, the right half shows the headline, label and 8:00-18:00 day strip. It only redraws when the picture would change, because a refresh takes about 20 seconds and flashes. It publishes battery voltage, battery percent, temperature, humidity and Wi-Fi signal, and has a restart button.
 
 ## Setup
 
@@ -12,7 +12,7 @@ Copy the secrets file and fill it in:
 cp secrets.example.yaml secrets.yaml
 ```
 
-`secrets.yaml` needs `wifi_ssid`, `wifi_password`, `office_door_api_key` (a base64 32-byte key) and `office_door_ota_password`. It is git-ignored; keep it private.
+`secrets.yaml` needs `wifi_ssid`, `wifi_password`, `fallback_password` (for the hotspot the display opens when it cannot join Wi-Fi), `office_door_api_key` (a base64 32-byte key) and `office_door_ota_password`. It is git-ignored; keep it private.
 
 ## First flash
 
@@ -34,7 +34,7 @@ Install the Home Assistant package (`../homeassistant/README.md`) first, and tur
 
 ## Managing it from the ESPHome dashboard
 
-The dashboard only needs a small file that points here, plus the four secrets above in its own `secrets.yaml`:
+The dashboard only needs a small file that points here, plus the secrets above in its own `secrets.yaml`:
 
 ```yaml
 esphome:
@@ -43,7 +43,7 @@ esphome:
 
 packages:
   office_door:
-    url: https://github.com/brad-richardson/epaper-sim
+    url: https://github.com/brad-richardson/epaper-displays
     ref: main
     files: [esphome/office-door.yaml]
     refresh: 0s
@@ -62,6 +62,16 @@ The three buttons (green on GPIO3, plus GPIO4 and GPIO5) wake the sign from slee
 ## Battery
 
 Battery voltage is read through GPIO1 with the enable pin on GPIO21, which is turned off before sleeping. Below about 3.45 V the panel shows "Charge me" at the bottom left. Charge over USB.
+
+## Making another display
+
+The hardware lives in `reterminal-e1002.yaml` (the base package) and `epaper_base.h`, so a second display only needs its own pair of files beside them:
+
+1. Copy `office-door.yaml` to `<name>.yaml` and `office_door.h` to `<name>.h`.
+2. In `<name>.yaml`, change `esphome.name`/`friendly_name`, point `includes` at `<name>.h` (keep `epaper_base.h` first), and set the `api` encryption key and `ota` password secrets for the new display.
+3. Point the substitutions at another entity: `data_entity`, `data_attribute` and `keep_awake_entity`.
+4. Adjust the fonts and images in `<name>.yaml` as needed, and keep the draw lambda as `- id: !extend eink_display`.
+5. In `<name>.h`, define the four functions in namespace `content`: `parse()` stores the string from Home Assistant (`false` ignores it), `ready()` says a good string has arrived this boot, `hash(charge)` changes when the picture should change, and `sleep_seconds()` says how long to sleep now. Put the parsing, hash and drawing there; everything else is in the base.
 
 ## Changing the art
 
