@@ -1,6 +1,6 @@
 # Home Assistant setup for the door sign
 
-A script on the Mac (not in this repo yet) pushes the calendar to HA. HA stores it in
+A computer on the LAN pushes the calendar to HA. HA stores it in
 `sensor.office_door_schedule`. `sensor.office_door_status` turns it into
 `free`, `focus`, `busy`, `away` or `unknown`, with `until`, `label`,
 `next_check`, `timeline`, `now`, `manual` and `sign` attributes. The
@@ -27,7 +27,9 @@ dashboard card and the sign read that sensor.
 
 Only the old PlatformIO `door` firmware needs a long-lived access token.
 
-## Pushing the calendar from the Mac
+## Pushing the calendar
+
+To have Claude do this, use the prompt in [calendar-sync.md](calendar-sync.md).
 
 POST JSON to the schedule webhook, from the LAN only:
 
