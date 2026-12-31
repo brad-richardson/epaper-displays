@@ -228,7 +228,7 @@ class OfficeDoorCard extends HTMLElement {
         fill: KIND_FILL[ev[2]] || KIND_FILL.b,
       }));
     }
-    if (Number.isFinite(now) && now >= DAY_START && now <= DAY_END) {
+    if (Number.isFinite(now) && now >= DAY_START && now < DAY_END) {
       e.nowMark.setAttribute('transform', `translate(${now - DAY_START})`);
       e.nowMark.style.display = '';
     } else {

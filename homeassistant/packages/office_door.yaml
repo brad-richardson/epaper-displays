@@ -1,5 +1,5 @@
 # Office door sign — Home Assistant package.
-# Install: see README.md. Change the three webhook ids below to something
+# Install: see README.md. Change the two webhook ids below to something
 # long and random.
 
 input_boolean:
@@ -150,31 +150,6 @@ automation:
         data:
           state: "{{ trigger.json.state }}"
           minutes: "{{ trigger.json.minutes if trigger.json.minutes is defined else '' }}"
-
-  # The sign's middle button toggles focus; the left button clears any override.
-  - id: office_door_button_webhook
-    alias: Office door - sign buttons
-    mode: queued
-    triggers:
-      - trigger: webhook
-        webhook_id: office-door-button-CHANGE-ME
-        allowed_methods: [POST]
-        local_only: true
-    actions:
-      - choose:
-          - conditions: "{{ trigger.json.button == 'middle' }}"
-            sequence:
-              - action: input_boolean.toggle
-                target:
-                  entity_id: input_boolean.office_door_focus
-          - conditions: "{{ trigger.json.button == 'left' }}"
-            sequence:
-              - action: script.office_door_set
-                data:
-                  state: auto
-              - action: input_boolean.turn_off
-                target:
-                  entity_id: input_boolean.office_door_focus
 
 lovelace:
   dashboards:

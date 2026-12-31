@@ -20,12 +20,9 @@ dashboard card and the sign read that sensor.
      packages: !include_dir_named packages
    ```
 
-3. Change the three webhook ids in `packages/office_door.yaml`. They are
-   `office-door-schedule-CHANGE-ME`, `office-door-set-CHANGE-ME` and
-   `office-door-button-CHANGE-ME`. Use something long and random.
+3. Change the two webhook ids in `packages/office_door.yaml`. They are
+   `office-door-schedule-CHANGE-ME` and `office-door-set-CHANGE-ME`. Use something long and random.
 4. Restart HA.
-
-Only the old PlatformIO `door` firmware needs a long-lived access token.
 
 ## Pushing the calendar
 
@@ -77,9 +74,6 @@ Any button on the ESPHome sign (`../esphome`) wakes it and checks right
 away. Otherwise it sleeps and checks every 15 minutes from 8:00 to 18:00,
 hourly outside that, and whenever a meeting starts or ends. Change those
 numbers near the end of `custom_templates/office_door.jinja`.
-
-The button webhook is for the old PlatformIO `door` firmware: middle
-toggles focus, left clears the override and the focus toggle.
 
 ## Tests
 
