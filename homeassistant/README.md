@@ -72,8 +72,9 @@ The focus toggle sets `focus` when no event or override is active. The
 "Keep door sign awake" switch keeps the sign from sleeping.
 
 Any button on the ESPHome sign (`../esphome`) wakes it and checks right
-away. Otherwise it sleeps between checks, so a change made in HA can take
-up to 20 minutes to show during the day.
+away. Otherwise it sleeps and checks every 15 minutes from 8:00 to 18:00,
+hourly outside that, and whenever a meeting starts or ends. Change those
+numbers near the end of `custom_templates/office_door.jinja`.
 
 The button webhook is for the old PlatformIO `door` firmware: middle
 toggles focus, left clears the override and the focus toggle.
