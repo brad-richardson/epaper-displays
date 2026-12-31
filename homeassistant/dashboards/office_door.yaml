@@ -1,0 +1,74 @@
+views:
+  - title: Office door
+    type: sections
+    max_columns: 2
+    sections:
+      - column_span: 2
+        cards:
+          - type: custom:office-door-card
+            entity: sensor.office_door_status
+            schedule: sensor.office_door_schedule
+            grid_options:
+              columns: full
+      - column_span: 2
+        cards:
+          - type: grid
+            columns: 3
+            square: false
+            cards:
+              - type: button
+                name: Auto
+                icon: mdi:autorenew
+                tap_action:
+                  action: perform-action
+                  perform_action: script.office_door_set
+                  data:
+                    state: auto
+              - type: button
+                name: Free
+                icon: mdi:door-open
+                tap_action:
+                  action: perform-action
+                  perform_action: script.office_door_set
+                  data:
+                    state: free
+              - type: button
+                name: Busy 30 min
+                icon: mdi:clock-outline
+                tap_action:
+                  action: perform-action
+                  perform_action: script.office_door_set
+                  data:
+                    state: busy
+                    minutes: 30
+              - type: button
+                name: Busy 1 hour
+                icon: mdi:clock
+                tap_action:
+                  action: perform-action
+                  perform_action: script.office_door_set
+                  data:
+                    state: busy
+                    minutes: 60
+              - type: button
+                name: Focus
+                icon: mdi:head-lightbulb-outline
+                tap_action:
+                  action: perform-action
+                  perform_action: script.office_door_set
+                  data:
+                    state: focus
+              - type: button
+                name: Away
+                icon: mdi:account-arrow-right
+                tap_action:
+                  action: perform-action
+                  perform_action: script.office_door_set
+                  data:
+                    state: away
+          - type: entities
+            entities:
+              - entity: input_boolean.office_door_focus
+                name: Focus between meetings
+              - entity: input_boolean.office_door_keep_awake
+                name: Keep door sign awake

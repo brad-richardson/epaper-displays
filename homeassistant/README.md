@@ -1,62 +1,85 @@
 # Home Assistant setup for the door sign
 
-The sign reads `sensor.office_door_status` through HA's REST API. Its state is
-`free`, `focus`, `busy` or `away`, and its attributes carry `until` ("2:30"),
-`label` and `next_check` (seconds until the sign should look again).
+A script on the Mac (not in this repo yet) pushes the calendar to HA. HA stores it in
+`sensor.office_door_schedule`. `sensor.office_door_status` turns it into
+`free`, `focus`, `busy`, `away` or `unknown`, with `until`, `label`,
+`next_check`, `timeline`, `now`, `manual` and `sign` attributes. The
+dashboard card and the sign read that sensor.
 
 ## Install
 
-1. Copy `custom_templates/office_door.jinja` to `<config>/custom_templates/` and
-   `packages/office_door.yaml` to `<config>/packages/`.
+1. Copy `custom_templates/` to `<config>/custom_templates/`. Copy
+   `packages/` to `<config>/packages/`. Copy `dashboards/` to
+   `<config>/dashboards/`. Copy `www/office-door/` to
+   `<config>/www/office-door/`. Files under `www/` need an HA restart the
+   first time, so HA serves them.
 2. Make sure `configuration.yaml` loads packages:
+
    ```yaml
    homeassistant:
      packages: !include_dir_named packages
    ```
-3. Edit `busy_calendars` at the top of `office_door.jinja` to your calendar
-   entities (work, personal). Leave the Family calendar out unless you want
-   its timed events to turn the door red.
-4. Change both `webhook_id`s in the package to something long and random.
-5. Restart HA, then make a long-lived access token (Profile → Security) for
-   `DOOR_STATUS_TOKEN` in the firmware config.
 
-## How the status is decided
+3. Change the three webhook ids in `packages/office_door.yaml`. They are
+   `office-door-schedule-CHANGE-ME`, `office-door-set-CHANGE-ME` and
+   `office-door-button-CHANGE-ME`. Use something long and random.
+4. Restart HA.
 
-manual override → a timed event on a busy calendar (FOCUS if its title has
-"focus", otherwise BUSY) → the focus toggle → FREE. All-day events are ignored.
-When free and a meeting starts within the hour, the label reads "Busy at 3:00".
+Only the old PlatformIO `door` firmware needs a long-lived access token.
 
-`next_check` is the time until the next known change (an event starting or
-ending, or an override expiring), capped at `day_max_wait` (20 min) during the
-day so changes made in HA still show up, and longer overnight.
+## Pushing the calendar from the Mac
 
-## Work calendar
+POST JSON to the schedule webhook, from the LAN only:
 
-If the work calendar is a Google Workspace account, share it with your personal
-Google account as "See only free/busy" (if the workspace admin allows external
-sharing) and add it to HA's Google Calendar integration. HA shows free/busy-only
-calendars as "Busy" events, which is all the sign needs. Focus-time events will
-then also read as Busy, so use the focus toggle or a personal "Focus" event.
+```bash
+curl -X POST http://HA:8123/api/webhook/office-door-schedule-CHANGE-ME \
+     -H 'Content-Type: application/json' \
+     -d '{"through":"2027-01-07T00:00:00-05:00","events":[{"start":"2026-12-31T13:30:00-05:00","end":"2026-12-31T14:30:00-05:00","kind":"busy"}]}'
+```
 
-## Hooks from other machines
+Each push replaces the whole schedule. `events: []` is valid and means
+free. `kind` is `busy`, `focus` or `away`. A missing or unknown `kind`
+means `busy`. Titles are never sent. Extra keys are dropped.
 
-Set the door from anything on the LAN:
+`through` is optional. It says how far ahead the push covers. Without it,
+HA uses the end of the day it received the push.
+
+If the body has no `events` list, HA ignores the whole push. HA also
+ignores the whole push if any event has an unparseable `start` or `end`,
+if any `end` is not after its `start`, or if `through` is unparseable.
+The previous schedule stays.
+
+HA answers 200 even for an ignored push. Check the card's "synced" time
+to confirm a push landed.
+
+## Override and buttons
+
+Set an override from the LAN:
 
 ```bash
 curl -X POST http://HA:8123/api/webhook/office-door-set-CHANGE-ME \
      -H 'Content-Type: application/json' -d '{"state":"busy","minutes":30}'
 curl -X POST http://HA:8123/api/webhook/office-door-set-CHANGE-ME \
-     -H 'Content-Type: application/json' -d '{"state":"auto"}'   # back to calendars
+     -H 'Content-Type: application/json' -d '{"state":"auto"}'
 ```
 
-Ideas: a macOS Shortcut on a Focus mode, a script that watches for a Zoom or
-Meet window, or a Stream Deck button.
+`state` is `auto`, `free`, `focus`, `busy` or `away`. `minutes` is
+optional. Without it, the override holds until you send `auto`. In HA,
+the same thing is `script.office_door_set`, with `state` and optional
+`minutes`.
 
-The sign can't be woken over the network (it's in deep sleep), so a change shows
-up at its next check, at most `day_max_wait` later. Press the green button to
-check right away.
+The focus toggle sets `focus` when no event or override is active. The
+"Keep door sign awake" switch keeps the sign from sleeping.
+
+Any button on the ESPHome sign (`../esphome`) wakes it and checks right
+away. Otherwise it sleeps between checks, so a change made in HA can take
+up to 20 minutes to show during the day.
+
+The button webhook is for the old PlatformIO `door` firmware: middle
+toggles focus, left clears the override and the focus toggle.
 
 ## Tests
 
-`python3 homeassistant/test_office_door_template.py` runs the macro under plain
-Jinja with HA's helpers mocked. It checks the logic, not HA itself.
+`uv run --with jinja2 python homeassistant/test_office_door_template.py`
+runs the macro under plain Jinja with HA's helpers mocked. It checks the
+logic, not HA itself.
