@@ -1,14 +1,14 @@
 # Office door sign — Home Assistant package.
-# Install: copy to <config>/packages/ and custom_templates/office_door.jinja to
-# <config>/custom_templates/, make sure configuration.yaml has
-#   homeassistant:
-#     packages: !include_dir_named packages
-# then restart. Change both webhook ids below to something long and random.
+# Install: see README.md. Change the three webhook ids below to something
+# long and random.
 
 input_boolean:
   office_door_focus:
     name: Office door focus
     icon: mdi:head-lightbulb-outline
+  office_door_keep_awake:
+    name: Keep door sign awake
+    icon: mdi:coffee
 
 input_select:
   office_door_override:
@@ -22,9 +22,82 @@ input_datetime:
     has_date: true
     has_time: true
 
-# Re-renders when any calendar or helper it reads changes, and once a minute
-# because it uses now().
+script:
+  office_door_set:
+    alias: Office door - set
+    fields:
+      state:
+        description: auto, free, focus, busy or away
+      minutes:
+        description: Optional minutes; omit for no expiry
+    sequence:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.office_door_override_until
+        data:
+          timestamp: >
+            {{ (as_timestamp(now()) + (minutes | float) * 60) | int
+               if minutes is defined and (minutes | string) not in ['', 'None', 'none'] else 0 }}
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.office_door_override
+        data:
+          option: "{{ state }}"
+
 template:
+  # Stores the pushed calendar (section 1). Bad pushes are rejected by the
+  # condition, so the previous schedule stays.
+  - triggers:
+      - trigger: webhook
+        webhook_id: office-door-schedule-CHANGE-ME
+        allowed_methods: [POST]
+        local_only: true
+    conditions:
+      - condition: template
+        value_template: >
+          {% set ns = namespace(ok=trigger.json is defined and trigger.json is mapping
+             and trigger.json.events is defined) %}
+          {% if ns.ok %}
+            {% if trigger.json.events is not iterable or trigger.json.events is string
+               or trigger.json.events is mapping %}
+              {% set ns.ok = false %}
+            {% else %}
+              {% for ev in trigger.json.events %}
+                {% set s = as_datetime(ev.start, none) if ev is mapping else none %}
+                {% set e = as_datetime(ev.end, none) if ev is mapping else none %}
+                {% if s is none or e is none or e <= s %}{% set ns.ok = false %}{% endif %}
+              {% endfor %}
+              {% if trigger.json.through is defined
+                 and as_datetime(trigger.json.through, none) is none %}
+                {% set ns.ok = false %}
+              {% endif %}
+            {% endif %}
+          {% endif %}
+          {{ ns.ok }}
+    sensor:
+      - name: Office door schedule
+        unique_id: office_door_schedule
+        device_class: timestamp
+        icon: mdi:calendar-clock
+        state: "{{ now() }}"
+        attributes:
+          events: >
+            {% set ns = namespace(out=[]) %}
+            {% for ev in trigger.json.events %}
+              {% set k = ev.kind if ev.kind is defined and ev.kind in ['busy', 'focus', 'away'] else 'busy' %}
+              {% set ns.out = ns.out + [{'s': as_timestamp(as_datetime(ev.start)) | int,
+                 'e': as_timestamp(as_datetime(ev.end)) | int, 'k': k}] %}
+            {% endfor %}
+            {{ ns.out | sort(attribute='s') | to_json }}
+          through: >
+            {% if trigger.json.through is defined %}
+              {{ as_timestamp(as_datetime(trigger.json.through)) | int }}
+            {% else %}
+              {{ (as_timestamp(now().replace(hour=23, minute=59, second=59, microsecond=0)) + 1) | int }}
+            {% endif %}
+
+  # Re-renders when a helper or the schedule changes, and once a minute
+  # because it uses now().
   - sensor:
       - name: Office door status
         unique_id: office_door_status
@@ -42,6 +115,18 @@ template:
           next_check: >
             {% from 'office_door.jinja' import office_door %}
             {{ (office_door() | from_json).next_check }}
+          timeline: >
+            {% from 'office_door.jinja' import office_door %}
+            {{ (office_door() | from_json).timeline | to_json }}
+          now: >
+            {% from 'office_door.jinja' import office_door %}
+            {{ (office_door() | from_json).now }}
+          manual: >
+            {% from 'office_door.jinja' import office_door %}
+            {{ (office_door() | from_json).manual }}
+          sign: >
+            {% from 'office_door.jinja' import office_door %}
+            {{ (office_door() | from_json).sign }}
 
 automation:
   # A nearby machine (or a phone Shortcut) sets the door:
@@ -61,18 +146,10 @@ automation:
       - condition: template
         value_template: "{{ trigger.json.state in ['auto', 'free', 'focus', 'busy', 'away'] }}"
     actions:
-      - action: input_datetime.set_datetime
-        target:
-          entity_id: input_datetime.office_door_override_until
+      - action: script.office_door_set
         data:
-          timestamp: >
-            {{ (as_timestamp(now()) + (trigger.json.minutes | float) * 60) | int
-               if trigger.json.minutes is defined else 0 }}
-      - action: input_select.select_option
-        target:
-          entity_id: input_select.office_door_override
-        data:
-          option: "{{ trigger.json.state }}"
+          state: "{{ trigger.json.state }}"
+          minutes: "{{ trigger.json.minutes if trigger.json.minutes is defined else '' }}"
 
   # The sign's middle button toggles focus; the left button clears any override.
   - id: office_door_button_webhook
@@ -92,11 +169,21 @@ automation:
                   entity_id: input_boolean.office_door_focus
           - conditions: "{{ trigger.json.button == 'left' }}"
             sequence:
-              - action: input_select.select_option
-                target:
-                  entity_id: input_select.office_door_override
+              - action: script.office_door_set
                 data:
-                  option: auto
+                  state: auto
               - action: input_boolean.turn_off
                 target:
                   entity_id: input_boolean.office_door_focus
+
+lovelace:
+  dashboards:
+    office-door:
+      mode: yaml
+      title: Office door
+      icon: mdi:door
+      show_in_sidebar: true
+      filename: dashboards/office_door.yaml
+
+frontend:
+  extra_module_url: [/local/office-door/office-door-card.js]

@@ -118,6 +118,10 @@ Verify the Spectra 6 colour enum values in the driver header and update the `SPE
 
 ## Door status sign (`pio run -e door`)
 
+> The ESPHome version in `esphome/` replaces this firmware: door pictures, a
+> timeline of the day, and native Home Assistant. The section below covers the
+> older PlatformIO build.
+
 A third firmware turns the E1002 into an office door sign: full-screen
 **red BUSY**, **yellow FOCUSING** or **green FREE**, with "Free at 2:30" under it.
 

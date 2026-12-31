@@ -1,64 +1,123 @@
 {#- Office door sign status, as JSON. Used by packages/office_door.yaml.
-    Edit busy_calendars and the timing numbers below to match your setup.
-
-    busy_calendars:  a timed event here means BUSY (or FOCUS if its title has "focus").
-                     All-day events are ignored, so birthdays don't turn the door red.
-    Priority: manual override > busy > focus calendar event > focus toggle > free. -#}
+    Reads events/through from sensor.office_door_schedule attributes.
+    Priority: manual override > active event (away > busy > focus) > focus toggle
+    > free, or unknown when there is no schedule or now is past through. -#}
 {%- macro office_door(now_ts=None) -%}
-{%- set busy_calendars = ['calendar.work', 'calendar.brad'] -%}
-{%- set quiet_start, quiet_end = 21, 7 -%}
-{#- The sign can't be woken remotely, so during the day it checks at least
-    this often to pick up changes made in HA or by webhook (seconds). -#}
-{%- set day_max_wait = 1200 -%}
-
 {%- set now_ts = now_ts if now_ts is not none else as_timestamp(now()) -%}
-{%- set ns = namespace(state='free', rank=0, until=0, label='', changes=[]) -%}
+{%- set raw_events = state_attr('sensor.office_door_schedule', 'events') -%}
+{%- set through_attr = state_attr('sensor.office_door_schedule', 'through') -%}
+{%- set has_sched = raw_events is not none and through_attr is not none -%}
+{%- set events = (raw_events or []) | sort(attribute='s') -%}
+{%- set through = through_attr | int if through_attr is not none else 0 -%}
+{%- set today = now_ts | timestamp_custom('%Y-%m-%d', true) -%}
+{%- set hour = (now_ts | timestamp_custom('%H', true)) | int -%}
+{%- set now_min = hour * 60 + ((now_ts | timestamp_custom('%M', true)) | int) -%}
 
-{%- for cal in busy_calendars if states(cal) in ['on', 'off'] and not state_attr(cal, 'all_day') -%}
-  {%- set start = as_timestamp(state_attr(cal, 'start_time'), 0) -%}
-  {%- set end = as_timestamp(state_attr(cal, 'end_time'), 0) -%}
-  {%- if is_state(cal, 'on') and end > now_ts -%}
-    {%- set kind = 'focus' if 'focus' in (state_attr(cal, 'message') or '') | lower else 'busy' -%}
-    {%- set rank = 2 if kind == 'busy' else 1 -%}
-    {%- if rank > ns.rank or (rank == ns.rank and end > ns.until) -%}
-      {%- set ns.state, ns.rank, ns.until = kind, rank, end -%}
-    {%- endif -%}
-    {%- set ns.changes = ns.changes + [end] -%}
-  {%- elif start > now_ts -%}
-    {%- set ns.changes = ns.changes + [start] -%}
+{%- set ov = states('input_select.office_door_override') -%}
+{%- set ov_until = as_timestamp(states('input_datetime.office_door_override_until'), 0) or 0 -%}
+{%- set ov_forever = ov_until < 100000000 -%}
+{%- set ov_valid = ov in ['free', 'focus', 'busy', 'away'] and (ov_forever or ov_until > now_ts) -%}
+
+{%- set ns = namespace(state='free', manual=false, rank=0, kind='', active_end=0, cursor=0, until_ts=0) -%}
+{%- for ev in events -%}
+  {%- set s = ev['s'] | int -%}
+  {%- set e = ev['e'] | int -%}
+  {%- set k = ev['k'] if 'k' in ev and ev['k'] in ['busy', 'focus', 'away'] else 'busy' -%}
+  {%- set rank = 3 if k == 'away' else (2 if k == 'busy' else 1) -%}
+  {%- if s <= now_ts and now_ts < e -%}
+    {%- if rank > ns.rank -%}{%- set ns.rank, ns.kind = rank, k -%}{%- endif -%}
+    {%- if e > ns.active_end -%}{%- set ns.active_end = e -%}{%- endif -%}
   {%- endif -%}
 {%- endfor -%}
 
-{%- if ns.state == 'free' and is_state('input_boolean.office_door_focus', 'on') -%}
+{%- if ov_valid -%}
+  {%- set ns.state, ns.manual = ov, true -%}
+  {%- if not ov_forever -%}{%- set ns.cursor = ov_until | int -%}{%- endif -%}
+{%- elif ns.rank > 0 -%}
+  {%- set ns.state, ns.cursor = ns.kind, ns.active_end -%}
+{%- elif is_state('input_boolean.office_door_focus', 'on') -%}
   {%- set ns.state = 'focus' -%}
+{%- elif not has_sched or now_ts >= through -%}
+  {%- set ns.state = 'unknown' -%}
 {%- endif -%}
 
-{%- set ov = states('input_select.office_door_override') -%}
-{%- set ov_until = as_timestamp(states('input_datetime.office_door_override_until'), 0) -%}
-{#- set_datetime with timestamp 0 lands in 1970: treat that as "no expiry" -#}
-{%- set ov_forever = ov_until < 100000000 -%}
-{%- if ov in ['free', 'focus', 'busy', 'away'] and (ov_forever or ov_until > now_ts) -%}
-  {%- set ns.state, ns.until = ov, ov_until -%}
-  {%- if ov_until > now_ts -%}{%- set ns.changes = ns.changes + [ov_until] -%}{%- endif -%}
+{#- Free time: extend from the cursor while an event covers it, so
+    back-to-back events merge. Events are sorted, so one pass is enough. -#}
+{%- if ns.state in ['focus', 'busy', 'away'] and ns.cursor > 0 -%}
+  {%- set ext = namespace(cursor=ns.cursor) -%}
+  {%- for ev in events -%}
+    {%- if ev['s'] | int <= ext.cursor and ext.cursor < ev['e'] | int -%}
+      {%- set ext.cursor = ev['e'] | int -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- set ns.until_ts = ext.cursor -%}
+{%- endif -%}
+{%- set until_txt = '' -%}
+{%- if ns.until_ts > 0 -%}
+  {%- set fmt = '%a %-I:%M' if (ns.until_ts | timestamp_custom('%Y-%m-%d', true)) != today else '%-I:%M' -%}
+  {%- set until_txt = ns.until_ts | timestamp_custom(fmt, true) -%}
 {%- endif -%}
 
-{%- set upcoming = ns.changes | select('>', now_ts) | list -%}
-{%- set hour = (now_ts | timestamp_custom('%H', true)) | int -%}
-{%- set quiet = hour >= quiet_start or hour < quiet_end -%}
-{%- if upcoming -%}
-  {%- set wait = (upcoming | min) - now_ts + 20 -%}
-  {%- if not quiet -%}{%- set wait = [wait, day_max_wait] | min -%}{%- endif -%}
-{%- elif quiet and ns.state == 'free' -%}
-  {%- set wait = 6 * 3600 -%}
-{%- else -%}
-  {%- set wait = day_max_wait -%}
+{%- set misc = namespace(next_start=0, changes=[], timeline=[], sign_parts=[]) -%}
+{%- for ev in events -%}
+  {%- set s, e = ev['s'] | int, ev['e'] | int -%}
+  {%- set k = ev['k'] if 'k' in ev and ev['k'] in ['busy', 'focus', 'away'] else 'busy' -%}
+  {%- if s > now_ts -%}
+    {%- if misc.next_start == 0 or s < misc.next_start -%}{%- set misc.next_start = s -%}{%- endif -%}
+    {%- set misc.changes = misc.changes + [s] -%}
+  {%- endif -%}
+  {%- if e > now_ts -%}{%- set misc.changes = misc.changes + [e] -%}{%- endif -%}
+  {%- set s_date = s | timestamp_custom('%Y-%m-%d', true) -%}
+  {%- set e_date = e | timestamp_custom('%Y-%m-%d', true) -%}
+  {%- if s_date <= today and e_date >= today -%}
+    {%- set s_min = ((s | timestamp_custom('%H', true)) | int) * 60 + ((s | timestamp_custom('%M', true)) | int) -%}
+    {%- set e_min = ((e | timestamp_custom('%H', true)) | int) * 60 + ((e | timestamp_custom('%M', true)) | int) -%}
+    {%- set cs = 0 if s_date < today else s_min -%}
+    {%- set ce = 1440 if e_date > today else e_min -%}
+    {%- if cs < ce -%}
+      {%- set letter = 'a' if k == 'away' else ('f' if k == 'focus' else 'b') -%}
+      {%- set misc.timeline = misc.timeline + [[cs, ce, letter]] -%}
+    {%- endif -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- set timeline = misc.timeline | sort -%}
+{%- if ov_valid and not ov_forever and ov_until > now_ts -%}
+  {%- set misc.changes = misc.changes + [ov_until | int] -%}
+{%- endif -%}
+{%- if has_sched and through > now_ts -%}
+  {%- set misc.changes = misc.changes + [through] -%}
 {%- endif -%}
 
-{%- set until_txt = (ns.until | timestamp_custom('%-I:%M', true)) if ns.until > now_ts else '' -%}
 {%- set label = '' -%}
-{%- if ns.state == 'free' and upcoming and (upcoming | min) - now_ts < 3600 -%}
-  {%- set label = 'Busy at ' ~ ((upcoming | min) | timestamp_custom('%-I:%M', true)) -%}
+{%- if ns.state in ['focus', 'busy'] -%}
+  {%- set label = 'Free at ' ~ until_txt if until_txt else '' -%}
+{%- elif ns.state == 'away' -%}
+  {%- set label = 'Back at ' ~ until_txt if until_txt else 'Back later' -%}
+{%- elif ns.state == 'unknown' -%}
+  {%- set label = 'No calendar yet' -%}
+{%- elif ns.state == 'free' -%}
+  {%- if misc.next_start > 0 and misc.next_start - now_ts < 3600 -%}
+    {%- set label = 'Busy at ' ~ (misc.next_start | timestamp_custom('%-I:%M', true)) -%}
+  {%- else -%}
+    {%- set label = 'Come on in!' -%}
+  {%- endif -%}
 {%- endif -%}
-{{- {'state': ns.state, 'until': until_txt, 'label': label,
-     'next_check': [[wait | int, 60] | max, 43200] | min} | to_json -}}
+
+{%- set quiet = hour >= 21 or hour < 7 -%}
+{%- if misc.changes -%}
+  {%- set wait = (misc.changes | min) - now_ts + 20 -%}
+  {%- if not quiet -%}{%- set wait = [wait, 1200] | min -%}{%- endif -%}
+{%- elif quiet and ns.state in ['free', 'unknown'] -%}
+  {%- set wait = 21600 -%}
+{%- else -%}
+  {%- set wait = 1200 -%}
+{%- endif -%}
+{%- set next_check = [[wait | int, 60] | max, 43200] | min -%}
+
+{%- for t in timeline -%}
+  {%- set misc.sign_parts = misc.sign_parts + [t[0] ~ '-' ~ t[1] ~ t[2]] -%}
+{%- endfor -%}
+{%- set sign = ns.state ~ '|' ~ label ~ '|' ~ now_min ~ '|' ~ next_check ~ '|' ~ (1 if ns.manual else 0) ~ '|' ~ (misc.sign_parts | join(',')) -%}
+{{- {'state': ns.state, 'until': until_txt, 'label': label, 'next_check': next_check,
+     'timeline': timeline, 'now': now_min, 'manual': ns.manual, 'sign': sign} | to_json -}}
 {%- endmacro -%}
